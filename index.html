@@ -84,6 +84,9 @@
   body.touch .touchbtn { display:flex; }
   #muteBtn { position:absolute; top:64px; right:12px; margin-top:64px; pointer-events:auto; background:rgba(7,12,28,.72);
     border:1px solid #2b4c9a; color:#fff; border-radius:8px; font-size:15px; padding:4px 9px; cursor:pointer; }
+  #quitBtn { position:absolute; left:12px; bottom:14px; pointer-events:auto; background:rgba(7,12,28,.72);
+    border:1px solid #2b4c9a; color:#cfe0ff; border-radius:8px; font-size:12px; letter-spacing:.12em;
+    padding:7px 12px; cursor:pointer; font-family:inherit; text-transform:uppercase; }
   @media (max-width:560px){ #muteBtn{ margin-top:56px; } #posBox,#speedBox{ top:78px; } }
 </style>
 </head>
@@ -96,6 +99,7 @@
     <div id="posBox"><div id="posBig">6<sup>TH</sup></div><div id="lapLine">LAP 1/3</div></div>
     <div id="speedBox"><div id="speedBig">0</div><div class="unit">MPH</div><div id="raceTag">RACE 1</div></div>
     <button id="muteBtn" title="Mute (M)">🔊</button>
+    <button id="quitBtn" title="End session (Q)">⏹ End Session</button>
     <div id="pressureWrap">
       <div id="pressureLabel"><span>Pressure</span><span id="dangerTxt">⚠ DANGER — VENT IT</span></div>
       <div id="pressureBarOuter"><div id="pressureBar"></div><div id="dangerZone"></div></div>
@@ -124,9 +128,11 @@
       the TP crew does not work for free.</p>
       <h3>Controls</h3>
       <p><span class="keys">◀ ▶</span> or <span class="keys">A D</span> steer · <span class="keys">SPACE</span> boost ·
-      <span class="keys">F</span> / <span class="keys">SHIFT</span> flush · <span class="keys">M</span> mute · <span class="keys">P</span> pause</p>
+      <span class="keys">F</span> / <span class="keys">SHIFT</span> flush · <span class="keys">M</span> mute · <span class="keys">P</span> pause ·
+      <span class="keys">Q</span> end session</p>
       <p>📱 Touch: hold the left / right half of the screen to steer, buttons for BOOST and FLUSH.</p>
-      <p>🏆 Three races, championship points, one Porcelain Cup. Avoid the wet-floor signs. Mind the rivals.</p>
+      <p>🏆 <b>Endless race day:</b> race after race, points and standings keep rolling, every lap a little
+      quicker than the last. There is no final race — only the one you choose to stop after. Avoid the wet-floor signs. Mind the rivals.</p>
     </div>
     <button class="bigbtn" id="startBtn">Start Your Engines</button>
     <div class="bestline" id="bestLine"></div>
@@ -141,7 +147,8 @@
    PROFESSIONAL TOILET RACERS — Porcelain Grand Prix
    A dead-serious F1 spoof in one HTML file. Vanilla JS + canvas.
    Pseudo-3D segmented road (OutRun-style projection), pressure-
-   meter boost mechanics, 3-race championship cup.
+   meter boost mechanics, ENDLESS race-day sessions (v2): race after
+   race, rolling standings, rising difficulty, quit whenever you like.
    ================================================================ */
 
 // ---------- tiny utils ----------
@@ -155,7 +162,7 @@ function fmtTime(s) {
 }
 
 // ---------- personal bests (local) ----------
-var LS_BEST = 'professional_toilet_racers_best';   // best cup points total
+var LS_BEST = 'professional_toilet_racers_best';   // best endless-session points total
 var LS_FINISH = 'professional_toilet_racers_finish'; // best single-race finish (1..6)
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -354,7 +361,7 @@ var hudEl = el('hud'), commText = el('commText'), posBig = el('posBig'), lapLine
     countdownEl = el('countdown'), introEl = el('intro'), resultsEl = el('results');
 
 // ---------- AUDIO (all synthesized, tasteful, mutable) ----------
-var AC = null, muted = false, engOsc = null, engGain = null, engOsc2 = null;
+var AC = null, muted = false, engOsc = null, engGain = null, engOsc2 = null, crowdGain = null;
 function audioInit() {
   try {
     if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
@@ -369,6 +376,16 @@ function audioInit() {
     var g2 = AC.createGain(); g2.gain.value = 0.5;
     engOsc.connect(lp); engOsc2.connect(g2); g2.connect(lp); lp.connect(engGain); engGain.connect(AC.destination);
     engOsc.start(); engOsc2.start();
+    // crowd bed: looped soft noise through a lowpass — a grandstand murmur
+    var clen = AC.sampleRate * 2;
+    var cbuf = AC.createBuffer(1, clen, AC.sampleRate);
+    var cd = cbuf.getChannelData(0), last = 0;
+    for (var i = 0; i < clen; i++) { var wht = Math.random() * 2 - 1; last = (last + 0.03 * wht) / 1.03; cd[i] = last * 3.2; }
+    var csrc = AC.createBufferSource(); csrc.buffer = cbuf; csrc.loop = true;
+    var clp = AC.createBiquadFilter(); clp.type = 'lowpass'; clp.frequency.value = 480;
+    crowdGain = AC.createGain(); crowdGain.gain.value = 0;
+    csrc.connect(clp); clp.connect(crowdGain); crowdGain.connect(AC.destination);
+    csrc.start();
   } catch (e) { AC = null; }
 }
 function engineSound(speedRatio, racing) {
@@ -379,6 +396,7 @@ function engineSound(speedRatio, racing) {
     engOsc.frequency.setTargetAtTime(f, t, 0.08);
     engOsc2.frequency.setTargetAtTime(f * 0.5 + 2, t, 0.08);
     engGain.gain.setTargetAtTime(muted || !racing ? 0 : 0.028 + speedRatio * 0.03, t, 0.1);
+    if (crowdGain) crowdGain.gain.setTargetAtTime(muted || !racing ? 0 : 0.016, t, 0.35);
   } catch (e) {}
 }
 function blip(freq, dur, type, vol, slideTo) {
@@ -392,26 +410,57 @@ function blip(freq, dur, type, vol, slideTo) {
     o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
   } catch (e) {}
 }
-/* The modest cartoon puff: a short filtered-noise + descending sine "poot".
-   Pitch rises slightly with pressure. Kept quiet and brief — dignified. */
-function puff(pressure) {
+/* The modest cartoon puff: a short descending sine "poot" with a breath of
+   filtered noise. Pitch rises slightly with pressure. Kept quiet and brief —
+   dignified. vol (0..1) and pan (-1..1) let rival racers be heard by
+   proximity: the whole field toots along, nearer = louder. */
+function puff(pressure, vol, pan) {
   if (!AC || muted) return;
   try {
     var t = AC.currentTime;
+    var v = (vol == null ? 1 : clamp(vol, 0, 1));
+    if (v <= 0.02) return;
+    var out = AC.destination;
+    if (pan && AC.createStereoPanner) {
+      var pn = AC.createStereoPanner(); pn.pan.value = clamp(pan, -1, 1);
+      pn.connect(AC.destination); out = pn;
+    }
     var o = AC.createOscillator(), g = AC.createGain();
     o.type = 'sine';
-    var f = 130 + (pressure || 0) * 1.1 + rand(-12, 12);
+    var f = 120 + (pressure || 0) * 1.15 + rand(-14, 14);
     o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(Math.max(45, f * 0.45), t + 0.14);
-    g.gain.setValueAtTime(0.05, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-    o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + 0.17);
+    o.frequency.exponentialRampToValueAtTime(Math.max(42, f * 0.42), t + 0.15);
+    g.gain.setValueAtTime(0.055 * v, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.18);
+    // a whisper of breath noise on top, so it reads as air, not a beep
+    var nlen = Math.floor(AC.sampleRate * 0.09);
+    var nbuf = AC.createBuffer(1, nlen, AC.sampleRate);
+    var nd = nbuf.getChannelData(0);
+    for (var i = 0; i < nlen; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nlen);
+    var ns = AC.createBufferSource(); ns.buffer = nbuf;
+    var nf = AC.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = f * 3.2; nf.Q.value = 0.8;
+    var ng = AC.createGain(); ng.gain.value = 0.028 * v;
+    ns.connect(nf); nf.connect(ng); ng.connect(out); ns.start(t);
   } catch (e) {}
 }
-function flushSound() {
+/* How audible is racer r from the player's seat? Returns {v, pan} or null. */
+function racerAudible(r) {
+  if (!player || r === player) return { v: 1, pan: 0 };
+  if (!trackLength) return null;
+  var dz = r.z - player.z;
+  dz = ((dz % trackLength) + trackLength) % trackLength;
+  if (dz > trackLength / 2) dz -= trackLength;
+  var range = SEG_LEN * 34;
+  if (Math.abs(dz) > range) return null;
+  var v = 0.12 + 0.88 * Math.pow(1 - Math.abs(dz) / range, 1.6);
+  return { v: v, pan: clamp((r.x - player.x) * 0.6, -0.85, 0.85) };
+}
+function flushSound(scale) {
   if (!AC || muted) return;
   try {
     // rising swirl: bandpassed noise sweep + a happy major arpeggio
+    var vs = (scale == null ? 1 : clamp(scale, 0, 1));
     var t = AC.currentTime, dur = 0.7;
     var buf = AC.createBuffer(1, AC.sampleRate * dur, AC.sampleRate);
     var d = buf.getChannelData(0);
@@ -423,10 +472,10 @@ function flushSound() {
     bp.frequency.exponentialRampToValueAtTime(500, t + dur);
     var g = AC.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.11, t + 0.1);
+    g.gain.exponentialRampToValueAtTime(0.11 * vs, t + 0.1);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(bp); bp.connect(g); g.connect(AC.destination); src.start(t);
-    [523, 659, 784].forEach(function (f, i) { setTimeout(function () { blip(f, 0.16, 'triangle', 0.07); }, 90 * i); });
+    if (vs > 0.5) [523, 659, 784].forEach(function (f, i) { setTimeout(function () { blip(f, 0.16, 'triangle', 0.07); }, 90 * i); });
   } catch (e) {}
 }
 function jingle(win) {
@@ -443,6 +492,7 @@ window.addEventListener('keydown', function (e) {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].indexOf(e.code) >= 0) e.preventDefault();
   if (e.code === 'KeyM') toggleMute();
   if (e.code === 'KeyP' && state === 'racing') paused = !paused;
+  if (e.code === 'KeyQ' && (state === 'racing' || state === 'countdown' || state === 'raceover')) endSession();
   if ((e.code === 'KeyF' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') && state === 'racing' && !e.repeat) tryFlush();
 });
 window.addEventListener('keyup', function (e) { keys[e.code] = false; });
@@ -491,6 +541,7 @@ function toggleMute() {
   if (muted) engineSound(0, false);
 }
 el('muteBtn').addEventListener('click', function (e) { e.stopPropagation(); audioInit(); toggleMute(); });
+el('quitBtn').addEventListener('click', function (e) { e.stopPropagation(); endSession(); });
 
 // ---------- TRACK / ROAD CONSTANTS ----------
 var SEG_LEN = 200;            // world units per segment
@@ -498,7 +549,7 @@ var RUMBLE = 3;               // segments per rumble strip color block
 var ROAD_HALF = 1100;         // road half-width in world units
 var DRAW_DIST = 190;          // segments drawn ahead
 var CAM_H = 1050;             // camera height
-var CENTRIFUGAL = 0.31;       // curve push strength
+var CENTRIFUGAL = 0.36;       // curve push strength
 var MAX_SPEED = SEG_LEN * 60; // 12000 u/s == "100%" speed
 var BOOST_TOP = MAX_SPEED * 1.32;
 var FLUSH_TOP = MAX_SPEED * 1.55;
@@ -513,13 +564,17 @@ var FOODS = [
   { emoji: '🍖', name: 'HOLIDAY HAM', pressure: 45 }
 ];
 
+/* Plan entries: [curve, hill dy, hold segments]. v2: curves are BIG and
+   LONG — sweeping bends, S-curves (opposite signs back to back) and real
+   hairpins (curve ±5+, hold 26-34). You steer constantly or you visit
+   the scenery. Curve sign flips between neighbours make the S-curves. */
 var TRACKS = [
   { name: 'BRAMBLE DOWNS CIRCUIT', cup: 'PORCELAIN GRAND PRIX', sky: ['#7ec3ee', '#cfeaff'], far: '#8fb573', near: '#69a34e', fog: '#cfeaff',
-    plan: [[0, 0, 25], [0.6, 0, 30], [-1.2, 6, 35], [0, 10, 25], [2.2, -8, 40], [0, 0, 25], [-2.6, 4, 35], [1.4, 12, 30], [0, 0, 30], [3.0, -6, 35], [-1.6, 0, 30], [0, -10, 25], [0.8, 0, 40]] },
+    plan: [[0, 0, 10], [2.6, 0, 22], [-3.4, 6, 26], [3.1, 10, 22], [-5.4, -6, 30], [0, 0, 8], [4.4, 12, 26], [-2.4, 4, 18], [2.8, 0, 20], [-5.8, -8, 32], [3.6, 6, 24], [-1.8, -10, 16], [0, 0, 12]] },
   { name: 'FAIRGROUND SPEEDWAY', cup: 'HOLIDAY HAM 500', sky: ['#f7a54d', '#ffe3b0'], far: '#c98d54', near: '#a9a04e', fog: '#ffe3b0',
-    plan: [[0, 0, 25], [-2.4, 8, 35], [2.8, 0, 35], [0, -12, 30], [-3.4, 10, 40], [0, 0, 25], [1.8, -14, 35], [-1.2, 6, 30], [3.6, 0, 40], [0, 12, 25], [-2.8, -8, 35], [1.2, 0, 30], [0, 0, 35]] },
+    plan: [[0, 0, 10], [-4.6, 8, 28], [4.9, 0, 26], [-2.2, -12, 18], [-5.6, 10, 32], [3.4, 0, 20], [2.0, -14, 16], [-4.2, 6, 24], [5.8, 0, 30], [-3.0, 12, 20], [2.6, -8, 18], [-1.6, 0, 14], [0, 0, 12]] },
   { name: 'DOWNTOWN FLUSH — NIGHT BOWL', cup: 'BEANS CO. NIGHT BOWL', sky: ['#131c3f', '#33477e'], far: '#2c3a5e', near: '#3d5a3a', fog: '#33477e', night: true,
-    plan: [[0, 0, 25], [3.2, -6, 35], [-3.0, 10, 35], [0, 14, 25], [-4.2, 0, 40], [2.2, -12, 30], [0, 0, 25], [4.0, 8, 40], [-2.2, -10, 30], [1.6, 0, 30], [-3.8, 6, 35], [0, -14, 25], [2.0, 0, 40]] }
+    plan: [[0, 0, 10], [5.2, -6, 28], [-5.0, 10, 28], [2.4, 14, 18], [-6.0, 0, 34], [3.8, -12, 22], [-2.6, 0, 16], [5.6, 8, 30], [-4.4, -10, 24], [2.8, 0, 18], [-5.2, 6, 28], [1.8, -14, 14], [0, 0, 12]] }
 ];
 
 var segments = [];      // {curve, y, sprites:[], cars:[], pickups:[], color}
@@ -539,10 +594,16 @@ function addRoad(enter, hold, leave, curve, dy) {
   for (i = 0; i < leave; i++) { n = segments.length; addSegment(lerp(curve, 0, i / leave), lerp(startY, endY, (enter + hold + i) / total)); }
 }
 var DECOR = ['🌳', '🌲', '🚻', '🏁', '🧻', '🪠', '📣', '🎪'];
+var DECOR_BY_TRACK = [
+  ['🌳', '🌲', '🐄', '🚜', '🌻', '🚻', '🧻', '🏁'],
+  ['🎪', '🎡', '🎈', '🍿', '🚻', '🧻', '📣', '🏁'],
+  ['🏙️', '🚕', '🚻', '🪠', '🌙', '🧻', '📣', '🏁']
+];
 var SPONSOR_BOARDS = ['BEANS CO.', 'PLUNGER PRO', 'TP RACING', 'FLUSH! COLA', 'PORCELAIN+'];
 function buildTrack(def) {
   segments = [];
-  def.plan.forEach(function (p) { addRoad(12, 12, 12, p[0], p[1]); });
+  // enter/leave ease the curve in and out; the HOLD is where a bend lives.
+  def.plan.forEach(function (p) { addRoad(9, Math.max(6, p[2] || 14), 9, p[0], p[1]); });
   addRoad(20, 20, 20, 0, 0); // settle back to start height
   // force a flat-ish start/finish zone: first segments curve 0
   for (var i = 0; i < 40 && i < segments.length; i++) segments[i].curve = 0;
@@ -553,7 +614,8 @@ function buildTrack(def) {
     if (n % 47 < 5) {
       segments[n].sprites.push({ emoji: null, board: SPONSOR_BOARDS[Math.floor(Math.random() * SPONSOR_BOARDS.length)], offset: side * rand(2.6, 3.4) });
     } else {
-      segments[n].sprites.push({ emoji: DECOR[Math.floor(Math.random() * DECOR.length)], board: null, offset: side * rand(1.7, 3.2) });
+      var pool = DECOR_BY_TRACK[TRACKS.indexOf(def)] || DECOR;
+      segments[n].sprites.push({ emoji: pool[Math.floor(Math.random() * pool.length)], board: null, offset: side * rand(1.7, 3.2) });
     }
   }
   // food pickups: clusters on the racing line, offset wanders
@@ -574,13 +636,16 @@ function findSegment(z) {
   return segments[((Math.floor(z / SEG_LEN) % n) + n) % n];
 }
 // ---------- RACERS ----------
+/* tank = the CUSTOM TOILET COLOR — bright, distinct, visible at race
+   distance. These are big men on brightly painted porcelain. */
 var RIVALS = [
-  { name: 'BIG RON', suit: '#e33f2e', tank: '#ffd94d', skill: 0.965, agg: 0.8 },
-  { name: 'DUCHESS D', suit: '#8b46c7', tank: '#e8e8f2', skill: 0.945, agg: 0.5 },
-  { name: 'CAPT. COURTESY', suit: '#2e7fe3', tank: '#bfe3ff', skill: 0.93, agg: 0.35 },
-  { name: 'THE PLUMBER', suit: '#2fae5f', tank: '#c9f2d4', skill: 0.915, agg: 0.65 },
-  { name: 'LORD LAVATORY', suit: '#e38a2e', tank: '#ffe1b8', skill: 0.90, agg: 0.45 }
+  { name: 'BIG RON', suit: '#e33f2e', tank: '#ffd60a', skill: 0.965, agg: 0.8 },
+  { name: 'DUCHESS D', suit: '#5e2ea6', tank: '#bf5af2', skill: 0.945, agg: 0.5 },
+  { name: 'CAPT. COURTESY', suit: '#123a7a', tank: '#0a84ff', skill: 0.93, agg: 0.35 },
+  { name: 'THE PLUMBER', suit: '#14532d', tank: '#30d158', skill: 0.915, agg: 0.65 },
+  { name: 'LORD LAVATORY', suit: '#7a3c06', tank: '#ff9f0a', skill: 0.90, agg: 0.45 }
 ];
+var PLAYER_DEF = { name: 'YOU', suit: '#f2f2f2', tank: '#ff3b30', skill: 1, agg: 0 };
 function makeRacer(def, isPlayer, gridIdx) {
   return {
     name: def.name, suit: def.suit, tank: def.tank, skill: def.skill || 1, agg: def.agg || 0,
@@ -590,21 +655,30 @@ function makeRacer(def, isPlayer, gridIdx) {
     speed: 0, pressure: rand(15, 30), flushes: 2,
     boostT: 0, flushT: 0, wobbleT: 0, dangerT: 0, spinT: 0, slipT: 0,
     lap: 1, finished: false, finishTime: 0, totalDist: 0,
-    aiThink: rand(0, 0.4), targetX: 0, puffAcc: 0, rattle: 0
+    aiThink: rand(0, 0.4), targetX: 0, puffAcc: 0, rattle: 0,
+    puffTimer: rand(0.5, 2.5)
   };
 }
 
-// ---------- RACE / CUP STATE ----------
-var state = 'intro';        // intro | countdown | racing | raceover | cupover
+// ---------- RACE / SESSION STATE (ENDLESS) ----------
+var state = 'intro';        // intro | countdown | racing | raceover | sessionover
 var paused = false;
-var raceIndex = 0;          // 0..2
+var raceIndex = 0;          // which track (cycles 0..2 forever)
+var raceNo = 0;             // session race counter, climbs forever
 var racers = [], player = null;
-var cupPoints = {};         // name -> points
-var cupTimes = {};          // name -> total time
+var cupPoints = {};         // name -> points (SESSION standings, keep rolling)
+var cupTimes = {};          // name -> total time (session tiebreak)
+var session = null;         // {races, wins, points, streak, bestStreak, bestFinish}
+var interTimer = null;      // auto-advance timer on the results interstitial
 var raceTime = 0, countdownT = 0, cameraDepth = 0, playerSegment = null;
 var particles = [];
 var commTimer = 0, lastPos = 6, raceResults = [];
 var bgOffset = 0;
+/* Endless difficulty: every race, the field gets a touch quicker and the
+   player's ceiling creeps up too. Small steps, capped — race 20 should
+   feel spicy, not impossible. */
+function diffAI() { return 1 + Math.min(0.14, Math.max(0, raceNo - 1) * 0.016); }
+function diffPlayer() { return 1 + Math.min(0.07, Math.max(0, raceNo - 1) * 0.008); }
 
 var AMBIENT_LINES = [
   'A sellout crowd here today. Every seat taken. Several brought their own.',
@@ -621,21 +695,23 @@ function say(text, hold) {
   commTimer = hold || 4.2;
 }
 
-function startCup() {
+function startSession() {
   cupPoints = {}; cupTimes = {};
   racers = [];
-  raceIndex = 0;
-  startRace(0);
+  raceNo = 0;
+  session = { races: 0, wins: 0, points: 0, streak: 0, bestStreak: 0, bestFinish: 0 };
+  startRace();
 }
-function startRace(idx) {
-  raceIndex = idx;
+function startRace() {
+  raceNo++;
+  raceIndex = (raceNo - 1) % TRACKS.length;
+  var idx = raceIndex;
   buildTrack(TRACKS[idx]);
-  var defs = [{ name: 'YOU', suit: '#f2f2f2', tank: '#ffffff', skill: 1, agg: 0 }].concat(RIVALS);
   // grid: rivals ahead in mixed order, player at the back — a hero's start
   var gridOrder = [RIVALS[3], RIVALS[1], RIVALS[4], RIVALS[0], RIVALS[2]];
   racers = [];
   gridOrder.forEach(function (d, i) { racers.push(makeRacer(d, false, i)); });
-  player = makeRacer(defs[0], true, 5);
+  player = makeRacer(PLAYER_DEF, true, 5);
   racers.push(player);
   racers.forEach(function (r) { cupPoints[r.name] = cupPoints[r.name] || 0; cupTimes[r.name] = cupTimes[r.name] || 0; });
   raceTime = 0; lastPos = 6; raceResults = [];
@@ -643,12 +719,17 @@ function startRace(idx) {
   cameraDepth = 1 / Math.tan((100 / 2) * Math.PI / 180);
   state = 'countdown'; countdownT = 4.6; paused = false;
   hudEl.classList.remove('hidden');
-  raceTag.textContent = 'RACE ' + (idx + 1) + ' — ' + TRACKS[idx].cup;
+  raceTag.textContent = 'RACE ' + raceNo + ' · ENDLESS';
   countdownEl.classList.remove('hidden');
-  countdownEl.innerHTML = TRACKS[idx].name + '<br><span style="font-size:.42em;letter-spacing:.2em;">' + TRACKS[idx].cup + ' · RACE ' + (idx + 1) + ' OF 3</span>';
+  countdownEl.innerHTML = TRACKS[idx].name + '<br><span style="font-size:.42em;letter-spacing:.2em;">' + TRACKS[idx].cup + ' · RACE ' + raceNo + ' · NO FINAL — RACE FOREVER</span>';
   trkPlay();
   audioInit();
   updateHUD();
+}
+function endSession() {
+  if (interTimer) { clearTimeout(interTimer); interTimer = null; }
+  if (state === 'intro' || state === 'sessionover') return;
+  showSessionSummary();
 }
 function playerProgress(r) { return (r.lap - 1) * trackLength + r.z + trackLength * 0; }
 function racePosition(r) {
@@ -704,10 +785,25 @@ function updateRacer(r, dt) {
     r.speed = Math.max(MAX_SPEED * 0.3, r.speed - MAX_SPEED * 0.9 * dt);
   }
 
-  var topSpeed = MAX_SPEED * (r.isPlayer ? 1 : r.skill);
+  var skillEff = r.isPlayer ? 1 : r.skill * diffAI();
+  var topSpeed = MAX_SPEED * (r.isPlayer ? diffPlayer() : skillEff);
   var boosting = false, flushing = r.flushT > 0;
-  if (flushing) { r.flushT -= dt; topSpeed = FLUSH_TOP * (r.isPlayer ? 1 : r.skill); }
-  else if (r.boostT > 0) { r.boostT -= dt; boosting = true; topSpeed = BOOST_TOP * (r.isPlayer ? 1 : r.skill); }
+  if (flushing) { r.flushT -= dt; topSpeed = FLUSH_TOP * (r.isPlayer ? diffPlayer() : skillEff); }
+  else if (r.boostT > 0) { r.boostT -= dt; boosting = true; topSpeed = BOOST_TOP * (r.isPlayer ? diffPlayer() : skillEff); }
+
+  // --- the soundtrack of the sport: EVERY racer toots, all race long.
+  // Interval shrinks as pressure climbs; volume/pan follow proximity to
+  // the player, so the field rumbles past your ears. Boosting = rapid fire.
+  r.puffTimer -= dt;
+  if (r.puffTimer <= 0 && r.spinT <= 0) {
+    var prate = clamp(r.pressure / 100, 0, 1);
+    r.puffTimer = lerp(3.4, 0.85, prate) * rand(0.7, 1.4) * ((boosting || flushing) ? 0.3 : 1);
+    var aud = racerAudible(r);
+    if (aud) {
+      puff(r.pressure, aud.v * (r.isPlayer ? 0.85 : 1), aud.pan);
+      if (!r.isPlayer && Math.random() < 0.55) burst(r, 1, false);
+    }
+  }
 
   var offroad = Math.abs(r.x) > 1;
   if (offroad && r.spinT <= 0) topSpeed = Math.min(topSpeed, OFFROAD_TOP * (r.isPlayer ? 1 : 0.9));
@@ -720,7 +816,7 @@ function updateRacer(r, dt) {
       r.pressure = Math.max(0, r.pressure - 30 * dt);
       r.dangerT = 0;
       r.puffAcc += dt;
-      if (r.puffAcc > 0.09) { r.puffAcc = 0; puff(r.pressure); burst(r, 2, false); }
+      if (r.puffAcc > 0.09) { r.puffAcc = 0; puff(r.pressure, 1, 0); burst(r, 2, false); }
     }
   } else {
     r.aiThink -= dt;
@@ -741,12 +837,19 @@ function updateRacer(r, dt) {
       // flush when full-ish and behind
       if (r.pressure > 78 && r.flushes > 0 && racePosition(r) > 2 && Math.random() < 0.4) {
         r.flushes--; r.pressure = 0; r.flushT = 2.2; burst(r, 20, true);
+        var faud = racerAudible(r);
+        if (faud) flushSound(faud.v * 0.65);
       }
     }
     if (r.boostT > 0) {
       r.pressure = Math.max(0, r.pressure - 26 * dt);
       r.puffAcc += dt;
-      if (r.puffAcc > 0.13) { r.puffAcc = 0; if (Math.random() < 0.5) puff(r.pressure * 0.6); burst(r, 1, false); }
+      if (r.puffAcc > 0.13) {
+        r.puffAcc = 0;
+        var baud = racerAudible(r);
+        if (baud && Math.random() < 0.75) puff(r.pressure, baud.v, baud.pan);
+        burst(r, 1, false);
+      }
       if (r.pressure <= 0) r.boostT = 0;
     }
     var dx = (r.targetX - r.x) * Math.min(1, dt * (1.6 + r.agg));
@@ -831,7 +934,7 @@ function update(dt) {
   if (state === 'countdown') {
     countdownT -= dt;
     var ph = countdownT;
-    if (ph > 3.4) countdownEl.innerHTML = TRACKS[raceIndex].name + '<br><span style="font-size:.42em;letter-spacing:.2em;">' + TRACKS[raceIndex].cup + ' · RACE ' + (raceIndex + 1) + ' OF 3</span>';
+    if (ph > 3.4) countdownEl.innerHTML = TRACKS[raceIndex].name + '<br><span style="font-size:.42em;letter-spacing:.2em;">' + TRACKS[raceIndex].cup + ' · RACE ' + raceNo + ' · NO FINAL — RACE FOREVER</span>';
     else if (ph > 2.4) countdownEl.textContent = 'Start your engines…';
     else if (ph > 1.4) countdownEl.textContent = 'Start your engines… FLUSH.';
     else if (ph > 0.4) countdownEl.textContent = 'AND THEY\u2019RE OFF!!';
@@ -880,7 +983,7 @@ function onPlayerFinish() {
   var pts = POINTS[pos - 1] || 0;
   jingle(pos <= 3);
   say('BOOTH: You finish P' + pos + '! ' + (pos === 1 ? 'A win for the ages. Frame the lid.' : pos <= 3 ? 'A podium. The TP crew applauds politely.' : 'The crowd files out, moved and slightly concerned.'), 5);
-  setTimeout(function () { showRaceResults(); }, 1600);
+  setTimeout(function () { if (state === 'racing') showRaceResults(); }, 1600);
 }
 
 function standingsRows(order, valFn) {
@@ -909,24 +1012,46 @@ function showRaceResults() {
   });
   var pPos = order.indexOf(player) + 1;
   if (!bestFinish || pPos < bestFinish) { bestFinish = pPos; lsSet(LS_FINISH, String(bestFinish)); }
-
-  var isLast = raceIndex >= TRACKS.length - 1;
-  var html = '<div class="kicker">' + TRACKS[raceIndex].cup + ' — Race ' + (raceIndex + 1) + ' results</div>';
+  // session bookkeeping — the standings NEVER reset mid-session
+  if (session) {
+    session.races++;
+    session.points += (POINTS[pPos - 1] || 0);
+    if (pPos === 1) session.wins++;
+    if (!session.bestFinish || pPos < session.bestFinish) session.bestFinish = pPos;
+    if (pPos <= 3) { session.streak++; if (session.streak > session.bestStreak) session.bestStreak = session.streak; }
+    else session.streak = 0;
+  }
+  var nextDef = TRACKS[raceNo % TRACKS.length];
+  var html = '<div class="kicker">' + TRACKS[raceIndex].cup + ' — Race ' + raceNo + ' results</div>';
   html += '<h1 class="title" style="font-size:clamp(26px,5.4vw,44px);">You finished <span class="gold">P' + pPos + '</span></h1>';
-  html += '<div class="tagline">Your time: ' + fmtTime(player.finished ? player.finishTime : raceTime) + ' · +' + (POINTS[pPos - 1] || 0) + ' championship points</div>';
+  html += '<div class="tagline">Your time: ' + fmtTime(player.finished ? player.finishTime : raceTime) + ' · +' + (POINTS[pPos - 1] || 0) + ' points · Session: ' + (session ? session.points : 0) + ' PTS in ' + (session ? session.races : 0) + ' races</div>';
   html += '<table class="standings"><tr><th>#</th><th>Racer</th><th>Pts</th></tr>' + standingsRows(order, function (r) { return '+' + (r._racePts || 0); }) + '</table>';
-  html += '<button class="bigbtn" id="nextBtn">' + (isLast ? 'See the Cup Result' : 'Next Race — ' + TRACKS[raceIndex + 1].name) + '</button>';
+  html += '<button class="bigbtn" id="nextBtn">Next Race — ' + nextDef.name + ' ▸</button>';
+  html += '<br><button class="smallbtn" id="endBtn">End Session — See Summary</button>';
+  html += '<div class="bestline">Next race starts automatically — the show does not stop.</div>';
   resultsEl.innerHTML = html;
   resultsEl.classList.remove('hidden');
-  el('nextBtn').addEventListener('click', function () {
+  function goNext() {
+    if (interTimer) { clearTimeout(interTimer); interTimer = null; }
     audioInit();
     resultsEl.classList.add('hidden');
-    if (isLast) showCupResults(); else startRace(raceIndex + 1);
+    startRace();
+  }
+  el('nextBtn').addEventListener('click', goNext);
+  el('endBtn').addEventListener('click', function () {
+    if (interTimer) { clearTimeout(interTimer); interTimer = null; }
+    showSessionSummary();
   });
+  // ENDLESS: straight into the next race after a short breather.
+  if (interTimer) clearTimeout(interTimer);
+  interTimer = setTimeout(goNext, 6000);
 }
 
-function showCupResults() {
-  state = 'cupover';
+function showSessionSummary() {
+  state = 'sessionover';
+  engineSound(0, false);
+  hubFlush();
+  if (interTimer) { clearTimeout(interTimer); interTimer = null; }
   var order = racers.slice().sort(function (a, b) {
     if (cupPoints[b.name] !== cupPoints[a.name]) return cupPoints[b.name] - cupPoints[a.name];
     return cupTimes[a.name] - cupTimes[b.name];
@@ -936,23 +1061,24 @@ function showCupResults() {
   if (total > bestCup) { bestCup = total; lsSet(LS_BEST, String(bestCup)); }
   hubWrite(total, total + ' PTS', 0);
   jingle(pPos === 1);
-  var html = '<div class="kicker">Porcelain Grand Prix — Final Standings</div>';
-  html += '<h1 class="title" style="font-size:clamp(28px,6vw,50px);">' + (pPos === 1 ? '🏆 PORCELAIN<br><span class="gold">CHAMPION</span>' : 'Cup result: <span class="gold">P' + pPos + '</span>') + '</h1>';
-  html += '<div class="tagline">' + (pPos === 1 ? 'The trophy is a golden plunger. You have earned it. Nobody speak of the cost.' : 'The golden plunger goes to ' + order[0].name + '. The booth demands a rematch.') + '</div>';
-  html += '<table class="standings"><tr><th>#</th><th>Racer</th><th>Cup Pts</th></tr>' + standingsRows(order, function (r) { return cupPoints[r.name]; }) + '</table>';
-  html += '<div class="bestline">Your cup total: ' + total + ' PTS' + (bestCup > 0 ? ' · Personal best: ' + bestCup + ' PTS' : '') + '</div>';
-  html += '<button class="bigbtn" id="againBtn">Race the Cup Again</button>';
+  var s = session || { races: 0, wins: 0, points: total, streak: 0, bestStreak: 0, bestFinish: 0 };
+  var html = '<div class="kicker">Race Day — Session Summary</div>';
+  html += '<h1 class="title" style="font-size:clamp(28px,6vw,50px);">' + (pPos === 1 ? '🏆 SESSION<br><span class="gold">CHAMPION</span>' : 'Session standing: <span class="gold">P' + pPos + '</span>') + '</h1>';
+  html += '<div class="tagline">' + (pPos === 1 ? 'The golden plunger is yours — for as long as you kept racing. Nobody speak of the cost.' : order[0].name + ' tops the session table. The booth demands you run it back.') + '</div>';
+  html += '<table class="standings"><tr><th>#</th><th>Racer</th><th>Session Pts</th></tr>' + standingsRows(order, function (r) { return cupPoints[r.name]; }) + '</table>';
+  html += '<div class="bestline">🏁 Races run: ' + s.races + ' · 🥇 Wins: ' + s.wins + ' · ⭐ Total points: ' + total + ' PTS · 🔥 Best podium streak: ' + s.bestStreak + (bestCup > 0 ? ' · 🏆 Best session ever: ' + bestCup + ' PTS' : '') + '</div>';
+  html += '<button class="bigbtn" id="againBtn">Start a New Session</button>';
   html += '<br><button class="smallbtn" id="menuBtn">Back to Title</button>';
   resultsEl.innerHTML = html;
   resultsEl.classList.remove('hidden');
-  el('againBtn').addEventListener('click', function () { audioInit(); resultsEl.classList.add('hidden'); startCup(); });
+  el('againBtn').addEventListener('click', function () { audioInit(); resultsEl.classList.add('hidden'); startSession(); });
   el('menuBtn').addEventListener('click', function () {
     resultsEl.classList.add('hidden'); hudEl.classList.add('hidden');
     state = 'intro'; refreshBestLine(); introEl.classList.remove('hidden');
   });
   // leaderboard board save (secret-by-default: nothing posts until the
   // player types a name and taps SAVE in the tracker overlay)
-  trkGameOver(total, total + ' PTS');
+  if (s.races > 0) trkGameOver(total, total + ' PTS');
 }
 
 // ---------- HUD ----------
@@ -1008,73 +1134,107 @@ function drawBackground(def) {
   ctx.lineTo(W, H * 0.52); ctx.closePath(); ctx.fill();
 }
 
+function shade(hex, f) {
+  var n = parseInt(hex.slice(1), 16);
+  var r = clamp(Math.round(((n >> 16) & 255) * f), 0, 255);
+  var g = clamp(Math.round(((n >> 8) & 255) * f), 0, 255);
+  var b = clamp(Math.round((n & 255) * f), 0, 255);
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
 function drawToiletRacer(cx, baseY, w, def, opts) {
-  // w = sprite width in px; baseY = bottom of sprite
+  // w = sprite width in px; baseY = bottom of sprite.
+  // v2: the porcelain is PAINTED in the racer's custom color (bowl, tank,
+  // lid — the whole machine), and the rider is a BIG man: broad belly in a
+  // snug suit, thick arms, jowls under the helmet. Readable at distance.
   opts = opts || {};
-  var h = w * 0.98;
+  var h = w * 1.02;
   var bob = opts.bob || 0;
   var y = baseY + bob;
-  var tankW = w * 0.62, tankH = h * 0.34;
+  var tankW = w * 0.66, tankH = h * 0.32;
   var suit = def.suit, tank = def.tank;
   ctx.save();
   ctx.translate(cx, y);
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,.28)';
-  ctx.beginPath(); ctx.ellipse(0, 0, w * 0.46, w * 0.09, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 0, w * 0.48, w * 0.09, 0, 0, 7); ctx.fill();
   // wheels
   ctx.fillStyle = '#22242c';
-  ctx.beginPath(); ctx.ellipse(-w * 0.36, -w * 0.05, w * 0.11, w * 0.13, 0, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(w * 0.36, -w * 0.05, w * 0.11, w * 0.13, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-w * 0.37, -w * 0.05, w * 0.115, w * 0.135, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(w * 0.37, -w * 0.05, w * 0.115, w * 0.135, 0, 0, 7); ctx.fill();
   ctx.fillStyle = '#c8ccd6';
-  ctx.beginPath(); ctx.ellipse(-w * 0.36, -w * 0.05, w * 0.045, w * 0.055, 0, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(w * 0.36, -w * 0.05, w * 0.045, w * 0.055, 0, 0, 7); ctx.fill();
-  // porcelain bowl body
-  ctx.fillStyle = '#f7f8fc';
-  ctx.strokeStyle = '#b9c0cf'; ctx.lineWidth = Math.max(1, w * 0.012);
+  ctx.beginPath(); ctx.ellipse(-w * 0.37, -w * 0.05, w * 0.047, w * 0.057, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(w * 0.37, -w * 0.05, w * 0.047, w * 0.057, 0, 0, 7); ctx.fill();
+  // porcelain bowl body — IN THE CUSTOM COLOR
+  ctx.fillStyle = tank;
+  ctx.strokeStyle = shade(tank, 0.62); ctx.lineWidth = Math.max(1, w * 0.014);
   ctx.beginPath();
-  ctx.moveTo(-w * 0.42, -h * 0.34);
-  ctx.quadraticCurveTo(-w * 0.40, -h * 0.10, -w * 0.20, -h * 0.06);
-  ctx.lineTo(w * 0.20, -h * 0.06);
-  ctx.quadraticCurveTo(w * 0.40, -h * 0.10, w * 0.42, -h * 0.34);
+  ctx.moveTo(-w * 0.44, -h * 0.34);
+  ctx.quadraticCurveTo(-w * 0.42, -h * 0.10, -w * 0.21, -h * 0.06);
+  ctx.lineTo(w * 0.21, -h * 0.06);
+  ctx.quadraticCurveTo(w * 0.42, -h * 0.10, w * 0.44, -h * 0.34);
   ctx.closePath(); ctx.fill(); ctx.stroke();
+  // porcelain highlight so the color reads as glossy ceramic, not flat paint
+  ctx.fillStyle = 'rgba(255,255,255,.28)';
+  ctx.beginPath(); ctx.ellipse(-w * 0.18, -h * 0.22, w * 0.10, h * 0.075, -0.5, 0, 7); ctx.fill();
   // gold pipe
   ctx.fillStyle = '#e8b93b';
   ctx.fillRect(-w * 0.05, -h * 0.10, w * 0.10, h * 0.07);
-  // seat (closed lid the racer sits on)
+  // seat / closed lid in a deeper shade of the custom color
+  ctx.fillStyle = shade(tank, 0.8);
+  ctx.beginPath(); ctx.ellipse(0, -h * 0.36, w * 0.46, h * 0.078, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.20)'; ctx.stroke();
+  // tank behind — also custom colored, darker racing band across it
   ctx.fillStyle = tank;
-  ctx.beginPath(); ctx.ellipse(0, -h * 0.36, w * 0.44, h * 0.075, 0, 0, 7); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.18)'; ctx.stroke();
-  // tank behind
-  ctx.fillStyle = '#f7f8fc';
   roundRect(-tankW / 2, -h * 0.36 - tankH, tankW, tankH, w * 0.05); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = tank;
+  ctx.fillStyle = shade(tank, 0.72);
   ctx.fillRect(-tankW / 2, -h * 0.36 - tankH, tankW, tankH * 0.34);
+  ctx.fillStyle = 'rgba(255,255,255,.25)';
+  ctx.fillRect(-tankW / 2 + w * 0.03, -h * 0.36 - tankH + tankH * 0.42, w * 0.05, tankH * 0.5);
   // gold flush handle
   ctx.fillStyle = '#e8b93b';
-  ctx.beginPath(); ctx.arc(tankW * 0.30, -h * 0.36 - tankH * 0.55, Math.max(1.6, w * 0.035), 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(tankW * 0.30, -h * 0.36 - tankH * 0.55, Math.max(1.6, w * 0.038), 0, 7); ctx.fill();
   // spoiler on struts above tank
   ctx.fillStyle = '#3a3f4c';
   ctx.fillRect(-w * 0.05, -h * 0.36 - tankH - h * 0.13, w * 0.03, h * 0.13);
   ctx.fillRect(w * 0.02, -h * 0.36 - tankH - h * 0.13, w * 0.03, h * 0.13);
   ctx.fillStyle = suit;
-  roundRect(-w * 0.52, -h * 0.36 - tankH - h * 0.185, w * 1.04, h * 0.075, w * 0.03); ctx.fill();
-  // racer torso (racing suit) leaning over the tank
+  roundRect(-w * 0.54, -h * 0.36 - tankH - h * 0.185, w * 1.08, h * 0.078, w * 0.03); ctx.fill();
+  // === THE RACER: a substantial gentleman in a snug suit ===
+  var torsoY = -h * 0.36 - tankH - h * 0.10;
+  // broad torso mass
   ctx.fillStyle = suit;
-  roundRect(-w * 0.20, -h * 0.36 - tankH - h * 0.16, w * 0.40, h * 0.30, w * 0.09); ctx.fill();
-  // arms to the tank
-  ctx.strokeStyle = suit; ctx.lineWidth = Math.max(2, w * 0.055); ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(-w * 0.17, -h * 0.36 - tankH + h * 0.02); ctx.lineTo(-tankW * 0.34, -h * 0.36 - tankH * 0.4); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(w * 0.17, -h * 0.36 - tankH + h * 0.02); ctx.lineTo(tankW * 0.34, -h * 0.36 - tankH * 0.4); ctx.stroke();
-  // helmet
-  var hy = -h * 0.36 - tankH - h * 0.235;
+  ctx.beginPath(); ctx.ellipse(0, torsoY, w * 0.315, h * 0.235, 0, 0, 7); ctx.fill();
+  // the belly — it has eaten all day for this, and it shows (proudly)
+  ctx.fillStyle = shade(suit, 1.12);
+  ctx.beginPath(); ctx.ellipse(0, torsoY + h * 0.10, w * 0.265, h * 0.155, 0, 0, 7); ctx.fill();
+  // suit stretched: a strained zipper line + belt doing its best
+  ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = Math.max(1, w * 0.012);
+  ctx.beginPath(); ctx.moveTo(0, torsoY - h * 0.10); ctx.lineTo(0, torsoY + h * 0.06); ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,.30)';
+  ctx.fillRect(-w * 0.24, torsoY + h * 0.115, w * 0.48, h * 0.028);
+  // thick arms reaching to the tank
+  ctx.strokeStyle = suit; ctx.lineWidth = Math.max(2.5, w * 0.088); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-w * 0.24, torsoY - h * 0.02); ctx.lineTo(-tankW * 0.36, -h * 0.36 - tankH * 0.35); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(w * 0.24, torsoY - h * 0.02); ctx.lineTo(tankW * 0.36, -h * 0.36 - tankH * 0.35); ctx.stroke();
+  // gloves on the tank
+  ctx.fillStyle = '#f2c49b';
+  ctx.beginPath(); ctx.arc(-tankW * 0.36, -h * 0.36 - tankH * 0.35, w * 0.045, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(tankW * 0.36, -h * 0.36 - tankH * 0.35, w * 0.045, 0, 7); ctx.fill();
+  // helmet — bigger, perched on a big head
+  var hy = torsoY - h * 0.245;
   ctx.fillStyle = '#ffffff';
-  ctx.beginPath(); ctx.arc(0, hy, w * 0.155, Math.PI, 0); ctx.fill();
-  ctx.fillRect(-w * 0.155, hy, w * 0.31, w * 0.05);
+  ctx.beginPath(); ctx.arc(0, hy, w * 0.175, Math.PI, 0); ctx.fill();
+  ctx.fillRect(-w * 0.175, hy, w * 0.35, w * 0.055);
   ctx.fillStyle = suit;
-  ctx.fillRect(-w * 0.155, hy - w * 0.05, w * 0.31, w * 0.035);
+  ctx.fillRect(-w * 0.175, hy - w * 0.055, w * 0.35, w * 0.038);
   // visor
   ctx.fillStyle = '#22304a';
-  roundRect(-w * 0.115, hy - w * 0.028, w * 0.23, w * 0.045, w * 0.02); ctx.fill();
+  roundRect(-w * 0.128, hy - w * 0.030, w * 0.256, w * 0.05, w * 0.022); ctx.fill();
+  // jowls / double chin under the visor — a well-fed athlete
+  ctx.fillStyle = '#f2c49b';
+  ctx.beginPath(); ctx.ellipse(0, hy + w * 0.075, w * 0.105, w * 0.052, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.12)';
+  ctx.beginPath(); ctx.ellipse(0, hy + w * 0.088, w * 0.07, w * 0.02, 0, 0, 7); ctx.fill();
   ctx.restore();
 }
 function roundRect(x, y, w, h, r) {
@@ -1232,7 +1392,7 @@ function render() {
       for (j = 0; j < cars.length; j++) {
         var r = cars[j];
         var cxp = p1.x + p1.scale * r.x * ROAD_HALF * W / 2;
-        var cw = Math.max(6, p1.scale * ROAD_HALF * W / 2 * 0.92);
+        var cw = Math.max(6, p1.scale * ROAD_HALF * W / 2 * 1.22);
         var rattle = (r.boostT > 0 || r.flushT > 0 || r.pressure > 85) ? Math.sin(raceTime * 40 + r.z) * cw * 0.012 : 0;
         if (p1.y - cw < seg.clip + cw) drawToiletRacer(cxp, p1.y, cw, r, { bob: rattle });
       }
@@ -1240,7 +1400,7 @@ function render() {
   }
 
   // --- player sprite ---
-  var pw = Math.min(W * 0.36, 320);
+  var pw = Math.min(W * 0.44, 392);
   var lean = steerInput() * pw * 0.05;
   var prattle = 0;
   if (player.boostT > 0 || boostInput() && player.pressure > 1) prattle = Math.sin(raceTime * 46) * 2.2;
@@ -1284,7 +1444,7 @@ requestAnimationFrame(frame);
 // ---------- WIRING ----------
 function refreshBestLine() {
   var bits = [];
-  if (bestCup > 0) bits.push('🏆 Best cup: ' + bestCup + ' PTS');
+  if (bestCup > 0) bits.push('🏆 Best session: ' + bestCup + ' PTS');
   if (bestFinish > 0) bits.push('🥇 Best race finish: P' + bestFinish);
   el('bestLine').textContent = bits.join(' · ');
 }
@@ -1293,11 +1453,11 @@ el('startBtn').addEventListener('click', function () {
   audioInit();
   if (window.innerWidth < 700) document.body.classList.add('touch');
   introEl.classList.add('hidden');
-  startCup();
+  startSession();
 });
 // backdrop track behind the intro
 buildTrack(TRACKS[0]);
-player = makeRacer({ name: 'YOU', suit: '#f2f2f2', tank: '#ffffff' }, true, 5);
+player = makeRacer(PLAYER_DEF, true, 5);
 cameraDepth = 1 / Math.tan((100 / 2) * Math.PI / 180);
 state = 'intro';
 
