@@ -109,7 +109,62 @@
   .ctrlGrid b { color:#fff; }
   .hidden { display:none !important; }
   .bestLine { color:#ffd94d; font-weight:700; font-size:14px; min-height:18px; }
-  @media (max-width:560px) { #booth { width:56vw; } .ctrlGrid { grid-template-columns:1fr; } }
+  /* ---------- Phone layout ----------
+     At phone widths the fixed-size touch clusters (442px) overflowed the
+     screen (GAS half off the right edge), the booth bar overlapped the
+     position/speed boxes, and the steering buttons sat on the pressure
+     meter. Fix: fluid-but-tappable buttons, booth on its own row under
+     compact top boxes, pressure meter lifted clear of the touch row. */
+  @media (max-width:640px), (max-height:500px) and (max-width:900px) {
+    .ctrlGrid { grid-template-columns:1fr; }
+    /* top row: compact position (left) + speed (right), no booth between */
+    .hudBox { padding:5px 8px; }
+    #hudTL { top:calc(8px + env(safe-area-inset-top)); left:8px; max-width:60vw; }
+    #hudTR { top:calc(8px + env(safe-area-inset-top)); right:8px; }
+    #posBig { font-size:24px; }
+    #posBig span { font-size:11px; }
+    #speedBig { font-size:22px; }
+    #speedBig small { font-size:9px; }
+    #lapLine, #raceLine { font-size:8.5px; letter-spacing:.06em; white-space:nowrap; }
+    /* booth: full-width bar on its own row below the top boxes */
+    #booth {
+      top:calc(60px + env(safe-area-inset-top));
+      width:calc(100vw - 16px); padding:3px 8px 5px;
+    }
+    #boothLabel { font-size:8px; letter-spacing:.28em; }
+    #boothText { font-size:13px; }
+    /* center banner must fit the screen ("AND THEY'RE OFF!!") */
+    #centerMsg {
+      font-size:clamp(26px, 9vw, 44px); line-height:.95;
+      width:96vw; max-width:96vw; white-space:normal;
+    }
+    #subMsg { font-size:clamp(13px, 4vw, 18px); width:94vw; max-width:94vw; white-space:normal; text-align:center; }
+    /* pressure meter: above the touch row, clear of the steering buttons */
+    #hudBL {
+      left:8px; width:min(220px, 58vw);
+      bottom:calc(118px + env(safe-area-inset-bottom));
+    }
+    #flushLine { font-size:10px; line-height:1.3; }
+    /* mute / end-session stay in the bottom-right corner, below GAS */
+    #hudBtns { right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); gap:6px; }
+    .hbtn { font-size:11px; padding:7px 9px; }
+    /* touch row: every button fully on-screen, >=44px tap targets.
+       375px phone: 2x51 + 3x51 + 56 (GAS) + gaps = ~337px of 359px inner. */
+    #touch { padding:0 8px calc(50px + env(safe-area-inset-bottom)); }
+    .tcluster { gap:6px; flex:0 0 auto; align-items:flex-end; }
+    .tbtn {
+      flex:0 0 auto;
+      width:clamp(44px, 13.5vw, 54px); height:clamp(44px, 13.5vw, 54px);
+      font-size:10.5px;
+    }
+    .tbtn.wide { width:clamp(50px, 15vw, 60px); height:clamp(50px, 15vw, 60px); font-size:12px; }
+    #tLeft, #tRight { font-size:16px; }
+  }
+  /* Landscape phones: height is scarce, so the booth stays on the top
+     row between the compact boxes instead of taking a second row. */
+  @media (max-height:500px) and (min-width:641px) and (max-width:900px) {
+    #booth { top:calc(8px + env(safe-area-inset-top)); width:min(420px, calc(100vw - 390px)); }
+  }
 </style>
 </head>
 <body>
@@ -160,6 +215,7 @@
       <div><b>↑ / W</b> — accelerate</div><div><b>↓ / S</b> — brake / reverse</div>
       <div><b>← → / A D</b> — steer</div><div><b>SPACE</b> — boost (vent pressure)</div>
       <div><b>F / SHIFT</b> — FLUSH (nitro)</div><div><b>P</b> pause · <b>M</b> mute · <b>Q</b> end session</div>
+      <div><b>📱 Touch</b> — GAS · BRK · ◀ ▶ steer · BOOST · FLUSH buttons</div><div><b>📱</b> — ⏹ END SESSION &amp; 🔊 buttons, top of the HUD</div>
     </div>
     <div class="bestLine" id="titleBest"></div>
     <button class="bigbtn" id="startBtn">🏁 START RACE DAY</button>
@@ -1371,6 +1427,12 @@ function drawRacer(r) {
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,.28)';
   ctx.beginPath(); ctx.ellipse(3, 5, 25, 20, 0, 0, Math.PI * 2); ctx.fill();
+  // team-colour ground ring — who's who at a glance, even mid-pack
+  ctx.strokeStyle = def.color;
+  ctx.globalAlpha = 0.38;
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(0, 2, 27, 22, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.globalAlpha = 1;
   let wob = 0;
   if (r.pressure > 85 && r.spinT <= 0) wob = Math.sin(simTime * 24 + r.wobblePh) * 0.055;
   if (r.boostHeld) wob += Math.sin(simTime * 40 + r.wobblePh) * 0.02;
@@ -1378,41 +1440,50 @@ function drawRacer(r) {
   // spoiler
   ctx.fillStyle = def.dark;
   ctx.fillRect(-31, -17, 6, 34);
-  // tank (back)
+  // tank (back) — with a pale porcelain lid panel so it reads as a
+  // tank at game scale, not a dark block
   ctx.fillStyle = def.dark;
   ctx.fillRect(-27, -13, 12, 26);
+  ctx.fillStyle = '#eef1f4';
+  ctx.fillRect(-25.5, -10.5, 5, 21);
   ctx.fillStyle = 'rgba(255,255,255,.18)';
   ctx.fillRect(-27, -13, 12, 5);
   // gold flush handle
   ctx.fillStyle = '#ffd94d';
-  ctx.beginPath(); ctx.arc(-21, -8, 2.6, 0, Math.PI * 2); ctx.fill();
-  // bowl
-  ctx.fillStyle = def.color;
-  ctx.beginPath(); ctx.ellipse(2, 0, 20, 16.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = def.dark; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(2, 0, 20, 16.5, 0, 0, Math.PI * 2); ctx.stroke();
-  // seat ring + water
-  ctx.strokeStyle = '#f4f6f8'; ctx.lineWidth = 4.5;
-  ctx.beginPath(); ctx.ellipse(4, 0, 13.5, 10.5, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#7fc4de';
-  ctx.beginPath(); ctx.ellipse(4, 0, 8.5, 6, 0, 0, Math.PI * 2); ctx.fill();
-  // rider — arms to the sides
+  ctx.beginPath(); ctx.arc(-21, -8, 3.1, 0, Math.PI * 2); ctx.fill();
+  // rider — arms to the sides (he sits IN the bowl, so rider first)
   ctx.fillStyle = def.suit;
-  ctx.beginPath(); ctx.ellipse(-3, -22.5, 7.5, 4.6, 0.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(-3, 22.5, 7.5, 4.6, -0.5, 0, Math.PI * 2); ctx.fill();
-  // rider — the substantial torso (wider than the bowl, as is tradition)
-  ctx.beginPath(); ctx.ellipse(0, 0, 15, 19.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-11, -22.5, 7.5, 4.6, 0.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-11, 22.5, 7.5, 4.6, -0.5, 0, Math.PI * 2); ctx.fill();
+  // rider — the substantial torso, seated at the BACK of the bowl so
+  // the porcelain shows in front of him (belly still wider than the
+  // bowl, as is tradition — it just no longer hides the toilet)
+  ctx.beginPath(); ctx.ellipse(-8, 0, 14, 18.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.16)';
-  ctx.beginPath(); ctx.ellipse(3.5, 0, 10, 14, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-5.5, 0, 9.5, 13.5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.ellipse(0, 0, 15, 19.5, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(-8, 0, 14, 18.5, 0, 0, Math.PI * 2); ctx.stroke();
+  // bowl — painted porcelain drawn over the rider's front, so the
+  // machine reads as a toilet first and a gentleman second
+  ctx.fillStyle = def.color;
+  ctx.beginPath(); ctx.ellipse(6, 0, 19.5, 16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = def.dark; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(6, 0, 19.5, 16, 0, 0, Math.PI * 2); ctx.stroke();
+  // seat ring + water — the two shapes that say "toilet" at any size;
+  // drawn last on the machine so nothing ever covers them again
+  ctx.strokeStyle = '#f4f6f8'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.ellipse(8, 0, 12.5, 9.5, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#7fc4de';
+  ctx.beginPath(); ctx.ellipse(8, 0, 8, 5.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.beginPath(); ctx.ellipse(6, -1.5, 3.4, 2.2, -0.4, 0, Math.PI * 2); ctx.fill();
   // helmet + stripe + visor
   ctx.fillStyle = '#f2f4f7';
-  ctx.beginPath(); ctx.arc(1, 0, 10.5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(-5, 0, 10.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = def.color;
-  ctx.fillRect(-1.6, -10.2, 3.4, 20.4);
+  ctx.fillRect(-6.6, -10.2, 3.4, 20.4);
   ctx.fillStyle = '#20242c';
-  ctx.beginPath(); ctx.ellipse(5.5, 0, 5, 7.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0.5, 0, 5, 7.4, 0, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
   // dizzy stars while spun
   if (r.spinT > 0) {

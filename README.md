@@ -92,6 +92,12 @@ There is no championship and no final race. There is only racing.
   spline circuits rasterized as curbed asphalt ribbons, smooth
   look-ahead camera, arcade driving model with drift-lite rear slide,
   racer-on-racer bumps and spins.
+- Racer sprites are drawn rider-first, porcelain-over: the rider sits
+  at the back of the bowl and the bowl, white seat ring and water
+  render on top of his front, with a porcelain lid panel on the tank
+  and a team-colour ground ring under every machine — so each toilet
+  reads clearly at race scale, even mid-pack. (The belly is still
+  wider than the bowl. Some traditions are load-bearing.)
 - All sound is synthesized WebAudio — the cartoon fart is a low
   sawtooth burst (≈95→50 Hz) with a 19–29 Hz square-LFO gain flutter
   for the sputter, plus a band-passed noise puff; flush is a filtered
