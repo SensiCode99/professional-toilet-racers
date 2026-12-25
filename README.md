@@ -67,8 +67,8 @@ There is no championship and no final race. There is only racing.
 - **Quit whenever you want** — Q key, the END SESSION button, or the
   button on the results screen — and get your session summary: races
   run, wins, podiums, best podium streak, final standings.
-- Five rival professionals share the track — Big Ron, Duchess D,
-  Capt. Courtesy, The Plumber, and Lord Lavatory — each with their own
+- Five rival professionals share the track — Mikhail Vladislavich, Santiago,
+  Silas Bogaty, Frank, and PaparayJr — each with their own
   pace, racing line, pressure management, and the occasional
   catastrophic blowout. Light rubber-banding keeps the field close
   and the comedy closer.
